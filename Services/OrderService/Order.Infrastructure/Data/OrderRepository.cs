@@ -60,4 +60,15 @@ public class OrderRepository : IOrderRepository
             throw new IdempotencyConflictException(idempotencyKey!.Trim());
         }
     }
+
+    public async Task<OrderEntity?> GetByIdAsync(Guid id, CancellationToken cancellationToken = default)
+    {
+        return await _context.Orders.FindAsync([id], cancellationToken);
+    }
+
+    public async Task UpdateAsync(OrderEntity order, CancellationToken cancellationToken = default)
+    {
+        _context.Orders.Update(order);
+        await _context.SaveChangesAsync(cancellationToken);
+    }
 }

@@ -23,6 +23,8 @@ public class OrderDbContext : DbContext
             entity.Property(e => e.Email).IsRequired().HasMaxLength(256);
             entity.Property(e => e.PhoneNumber).HasMaxLength(20);
             entity.Property(e => e.CreatedAt).IsRequired();
+            entity.Property(e => e.OrderStatus).IsRequired().HasConversion<string>().HasMaxLength(32);
+            entity.Property(e => e.PaymentStatus).IsRequired().HasConversion<string>().HasMaxLength(32);
             entity.Ignore(e => e.Items); // Domain collection, EF OrderItems ile ayrı map edilir
         });
 

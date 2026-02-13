@@ -1,3 +1,7 @@
+using ECommerce.Order.API;
+using ECommerce.Shared.Observability;
+using OpenTelemetry.Resources;
+using OpenTelemetry.Trace;
 using ECommerce.Order.Application.Behaviors;
 using ECommerce.Order.Application.Exceptions;
 using ECommerce.Order.Application.Validators;
@@ -25,7 +29,8 @@ builder.Host.UseSerilog((context, _, configuration) => configuration
     .ReadFrom.Configuration(context.Configuration)
     .Enrich.FromLogContext()
     .Enrich.WithProperty("Application", "Order.API")
-    .WriteTo.Console(outputTemplate: "[{Timestamp:HH:mm:ss} {Level:u3}] {SourceContext} {Message:lj}{NewLine}{Exception}"));
+    .Enrich.With<SerilogTraceEnricher>()
+    .WriteTo.Console(new Serilog.Formatting.Compact.CompactJsonFormatter()));
 
 builder.Services.Configure<RabbitMqOptions>(builder.Configuration.GetSection(RabbitMqOptions.SectionName));
 builder.Services.Configure<StockApiOptions>(builder.Configuration.GetSection(StockApiOptions.SectionName));
@@ -67,8 +72,12 @@ builder.Services.AddValidatorsFromAssembly(typeof(CreateOrderCommand).Assembly);
 builder.Services.AddTransient(typeof(IPipelineBehavior<,>), typeof(ValidationBehavior<,>));
 
 builder.Services.AddScoped<IOrderRepository, OrderRepository>();
+builder.Services.AddScoped<IOrderReadRepository, OrderReadRepository>();
+builder.Services.AddScoped<IOrderRefundService, OrderRefundService>();
 builder.Services.AddScoped<IIdempotencyStore, IdempotencyStore>();
 builder.Services.AddScoped<IOutboxStore, OutboxStore>();
+builder.Services.AddSingleton<OrderStockNotFoundConsumer>();
+builder.Services.AddHostedService<OrderStockNotFoundConsumerHostedService>();
 builder.Services.AddHostedService<OutboxPublisherHostedService>();
 
 // Health checks
@@ -79,12 +88,28 @@ builder.Services.AddHealthChecks()
         tags: ["db", "ready"])
     .AddRabbitMQ();
 
-// Stock API'den ProductId doğrulama (Retry + Circuit Breaker)
+// OpenTelemetry distributed tracing
+builder.Services.AddOpenTelemetry()
+    .ConfigureResource(r => r.AddService("Order.API"))
+    .WithTracing(t => t
+        .AddAspNetCoreInstrumentation()
+        .AddHttpClientInstrumentation()
+        .AddSource("ECommerce")
+        .AddConsoleExporter());
+
+// Global exception handling - Order.API özel mapper
+builder.Services.AddSingleton<IExceptionResponseMapper, OrderExceptionMapper>();
+
+// Trace propagation için HttpClient handler (Correlation ID + traceparent)
+builder.Services.AddTransient<TracePropagationHandler>();
+
+// Stock API'den ProductId doğrulama (Retry + Circuit Breaker) + Trace propagation
 builder.Services.AddHttpClient<IProductService, StockProductService>((sp, client) =>
 {
     var options = sp.GetRequiredService<IOptions<StockApiOptions>>().Value;
     client.BaseAddress = new Uri(options.BaseUrl.TrimEnd('/'));
 })
+.AddHttpMessageHandler<TracePropagationHandler>()
 .AddStandardResilienceHandler(options =>
 {
     options.Retry.MaxRetryAttempts = 3;
@@ -115,40 +140,10 @@ using (var scope = app.Services.CreateScope())
         typeof(OrderStockNotFoundEvent).Name);
 }
 
+app.UseObservability();
 app.UseSerilogRequestLogging();
 app.UseSwagger();
 app.UseSwaggerUI();
-
-app.UseExceptionHandler(appError =>
-{
-    appError.Run(async context =>
-    {
-        context.Response.ContentType = "application/json";
-        var exception = context.Features.Get<Microsoft.AspNetCore.Diagnostics.IExceptionHandlerFeature>()?.Error;
-
-        if (exception is ValidationException validationException)
-        {
-            context.Response.StatusCode = StatusCodes.Status400BadRequest;
-            var errors = validationException.Errors.Select(e => new { e.PropertyName, e.ErrorMessage });
-            await context.Response.WriteAsJsonAsync(new { errors });
-            return;
-        }
-
-        if (exception is IdempotencyConflictException idempotencyException)
-        {
-            context.Response.StatusCode = StatusCodes.Status409Conflict;
-            await context.Response.WriteAsJsonAsync(new
-            {
-                error = idempotencyException.Message,
-                code = "IdempotencyKeyConflict"
-            });
-            return;
-        }
-
-        context.Response.StatusCode = StatusCodes.Status500InternalServerError;
-        await context.Response.WriteAsJsonAsync(new { error = exception?.Message ?? "Beklenmeyen bir hata oluştu." });
-    });
-});
 
 app.MapControllers();
 app.MapHealthChecks("/health");

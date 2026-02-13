@@ -1,3 +1,5 @@
+using ECommerce.Order.Domain.Enums;
+
 namespace ECommerce.Order.Domain.Entities;
 
 public class Order
@@ -6,6 +8,8 @@ public class Order
     public string Email { get; private set; } = null!;
     public string? PhoneNumber { get; private set; }
     public DateTime CreatedAt { get; private set; }
+    public OrderStatus OrderStatus { get; private set; }
+    public PaymentStatus PaymentStatus { get; private set; }
 
     private readonly List<OrderItem> _items = [];
     public IReadOnlyList<OrderItem> Items => _items.AsReadOnly();
@@ -22,10 +26,24 @@ public class Order
         Email = email;
         PhoneNumber = phoneNumber;
         CreatedAt = DateTime.UtcNow;
+        OrderStatus = OrderStatus.Pending;
+        PaymentStatus = PaymentStatus.Charged;
 
         foreach (var (productId, quantity) in items)
         {
             _items.Add(new OrderItem(Id, productId, quantity));
         }
+    }
+
+    /// <summary>
+    /// Saga compensation: Stok yetersiz olduğunda sipariş iptal edilir ve ödeme iade edilir.
+    /// </summary>
+    public void MarkRefundedAndCancelled()
+    {
+        if (OrderStatus == OrderStatus.Cancelled)
+            return;
+
+        OrderStatus = OrderStatus.Cancelled;
+        PaymentStatus = PaymentStatus.Refunded;
     }
 }

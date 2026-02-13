@@ -1,6 +1,7 @@
 using MediatR;
 using Microsoft.AspNetCore.Mvc;
 using ECommerce.Order.Application.Commands;
+using ECommerce.Order.Application.Queries;
 
 namespace ECommerce.Order.API.Controllers;
 
@@ -30,14 +31,13 @@ public class OrdersController : ControllerBase
     }
 
     [HttpGet("{id:guid}", Name = nameof(GetById))]
-    [ProducesResponseType(typeof(OrderResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(OrderDetailDto), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<IActionResult> GetById(Guid id, CancellationToken cancellationToken = default)
     {
-        // GET endpoint - Location header için route tanımı; tam implementasyon için GetOrderQuery eklenebilir
-        return NotFound();
+        var order = await _mediator.Send(new GetOrderByIdQuery(id), cancellationToken);
+        return order is null ? NotFound() : Ok(order);
     }
 }
 
 public record CreateOrderResponse(Guid OrderId);
-public record OrderResponse(Guid Id, string Email, string? PhoneNumber, DateTime CreatedAt);
