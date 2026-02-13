@@ -1,3 +1,4 @@
+using ECommerce.Shared.Contracts.Events;
 using ECommerce.Shared.Observability;
 using Microsoft.EntityFrameworkCore;
 using OpenTelemetry.Resources;
@@ -100,6 +101,19 @@ app.MapPost("/api/products/validate", async (ValidateProductIdsRequest req, ISto
     return Results.Ok(new ValidateProductIdsResponse(invalidIds));
 }).WithTags("Products");
 
+// Saga Orchestration: Order API'den stok rezervasyonu (sync)
+app.MapPost("/api/stock/reserve", async (ReserveStockRequest req, IOrderStockProcessor processor) =>
+{
+    if (req.Items == null || req.Items.Count == 0)
+        return Results.Ok(new ReserveStockResponse(true, null));
+
+    var evt = new OrderCreatedEvent(
+        req.OrderId, req.Email, req.Items, req.PhoneNumber);
+
+    var (success, failedItems) = await processor.ProcessAsync(evt);
+    return Results.Ok(new ReserveStockResponse(success, failedItems));
+}).WithTags("Stock");
+
 // Ürün ekleme (tabloya kayıt)
 app.MapPost("/api/products", async (AddProductRequest req, IStockRepository repo) =>
 {
@@ -125,3 +139,5 @@ finally
 record AddProductRequest(string Sku, int Quantity);
 record ValidateProductIdsRequest(List<Guid> ProductIds);
 record ValidateProductIdsResponse(List<Guid> InvalidIds);
+record ReserveStockRequest(Guid OrderId, string Email, List<OrderItemDto> Items, string? PhoneNumber);
+record ReserveStockResponse(bool Success, List<OrderItemDto>? FailedItems);

@@ -68,14 +68,24 @@ public class OutboxPublisherHostedService : BackgroundService
         {
             try
             {
-                if (msg.EventType == nameof(OrderCreatedEvent))
+                if (msg.EventType == nameof(OrderStockReservedEvent))
                 {
-                    var evt = JsonSerializer.Deserialize<OrderCreatedEvent>(msg.Payload, JsonOptions);
+                    var evt = JsonSerializer.Deserialize<OrderStockReservedEvent>(msg.Payload, JsonOptions);
                     if (evt != null)
                     {
                         await bus.PublishAsync(evt, cancellationToken);
                         await outboxStore.MarkProcessedAsync(msg.Id, cancellationToken);
-                        _logger.LogDebug("Outbox mesajı yayınlandı: {Id}", msg.Id);
+                        _logger.LogDebug("Outbox mesajı yayınlandı: {Id} ({EventType})", msg.Id, msg.EventType);
+                    }
+                }
+                else if (msg.EventType == nameof(OrderStockNotFoundEvent))
+                {
+                    var evt = JsonSerializer.Deserialize<OrderStockNotFoundEvent>(msg.Payload, JsonOptions);
+                    if (evt != null)
+                    {
+                        await bus.PublishAsync(evt, cancellationToken);
+                        await outboxStore.MarkProcessedAsync(msg.Id, cancellationToken);
+                        _logger.LogDebug("Outbox mesajı yayınlandı: {Id} ({EventType})", msg.Id, msg.EventType);
                     }
                 }
                 else

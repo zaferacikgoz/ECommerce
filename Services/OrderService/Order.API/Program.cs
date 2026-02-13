@@ -73,11 +73,9 @@ builder.Services.AddTransient(typeof(IPipelineBehavior<,>), typeof(ValidationBeh
 
 builder.Services.AddScoped<IOrderRepository, OrderRepository>();
 builder.Services.AddScoped<IOrderReadRepository, OrderReadRepository>();
-builder.Services.AddScoped<IOrderRefundService, OrderRefundService>();
+builder.Services.AddScoped<IStockReserveService, StockReserveService>();
 builder.Services.AddScoped<IIdempotencyStore, IdempotencyStore>();
 builder.Services.AddScoped<IOutboxStore, OutboxStore>();
-builder.Services.AddSingleton<OrderStockNotFoundConsumer>();
-builder.Services.AddHostedService<OrderStockNotFoundConsumerHostedService>();
 builder.Services.AddHostedService<OutboxPublisherHostedService>();
 
 // Health checks
@@ -121,6 +119,24 @@ builder.Services.AddHttpClient<IProductService, StockProductService>((sp, client
     options.CircuitBreaker.BreakDuration = TimeSpan.FromSeconds(30);
 });
 
+// Saga Orchestration: Stock rezervasyonu için ayrı HttpClient
+builder.Services.AddHttpClient<IStockReserveService, StockReserveService>((sp, client) =>
+{
+    var options = sp.GetRequiredService<IOptions<StockApiOptions>>().Value;
+    client.BaseAddress = new Uri(options.BaseUrl.TrimEnd('/'));
+})
+.AddHttpMessageHandler<TracePropagationHandler>()
+.AddStandardResilienceHandler(options =>
+{
+    options.Retry.MaxRetryAttempts = 3;
+    options.Retry.BackoffType = Polly.DelayBackoffType.Exponential;
+    options.Retry.UseJitter = true;
+    options.CircuitBreaker.SamplingDuration = TimeSpan.FromSeconds(30);
+    options.CircuitBreaker.FailureRatio = 0.5;
+    options.CircuitBreaker.MinimumThroughput = 5;
+    options.CircuitBreaker.BreakDuration = TimeSpan.FromSeconds(30);
+});
+
 var app = builder.Build();
 
 // EF migrations ile schema güncelleme
@@ -135,7 +151,6 @@ using (var scope = app.Services.CreateScope())
 {
     var bus = scope.ServiceProvider.GetRequiredService<IMessageBus>();
     bus.DeclareQueues(
-        typeof(OrderCreatedEvent).Name,
         typeof(OrderStockReservedEvent).Name,
         typeof(OrderStockNotFoundEvent).Name);
 }

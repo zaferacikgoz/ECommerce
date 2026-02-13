@@ -26,6 +26,27 @@ public class OrderRepository : IOrderRepository
         await _context.SaveChangesAsync(cancellationToken);
     }
 
+    public async Task AddWithIdempotencyAsync(OrderEntity order, string idempotencyKey, CancellationToken cancellationToken = default)
+    {
+        await _context.Orders.AddAsync(order, cancellationToken);
+        await _context.OrderItems.AddRangeAsync(order.Items, cancellationToken);
+        await _context.IdempotencyRecords.AddAsync(new IdempotencyRecord
+        {
+            Id = Guid.NewGuid(),
+            IdempotencyKey = idempotencyKey.Trim(),
+            OrderId = order.Id,
+            CreatedAt = DateTime.UtcNow
+        }, cancellationToken);
+        try
+        {
+            await _context.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateException ex) when (ex.InnerException is PostgresException pg && pg.SqlState == "23505")
+        {
+            throw new IdempotencyConflictException(idempotencyKey.Trim());
+        }
+    }
+
     public async Task AddWithOutboxAsync(OrderEntity order, OrderCreatedEvent evt, string? idempotencyKey = null, CancellationToken cancellationToken = default)
     {
         await _context.Orders.AddAsync(order, cancellationToken);
@@ -69,6 +90,20 @@ public class OrderRepository : IOrderRepository
     public async Task UpdateAsync(OrderEntity order, CancellationToken cancellationToken = default)
     {
         _context.Orders.Update(order);
+        await _context.SaveChangesAsync(cancellationToken);
+    }
+
+    public async Task UpdateWithOutboxAsync(OrderEntity order, object evt, CancellationToken cancellationToken = default)
+    {
+        _context.Orders.Update(order);
+        var outbox = new OutboxMessage
+        {
+            Id = Guid.NewGuid(),
+            EventType = evt.GetType().Name,
+            Payload = JsonSerializer.Serialize(evt, JsonOptions),
+            CreatedAt = DateTime.UtcNow
+        };
+        await _context.OutboxMessages.AddAsync(outbox, cancellationToken);
         await _context.SaveChangesAsync(cancellationToken);
     }
 }

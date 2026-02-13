@@ -36,6 +36,16 @@ public class Order
     }
 
     /// <summary>
+    /// Saga orchestration: Stok rezerve edildiğinde sipariş onaylanır.
+    /// </summary>
+    public void MarkConfirmed()
+    {
+        if (OrderStatus != OrderStatus.Pending)
+            return;
+        OrderStatus = OrderStatus.Confirmed;
+    }
+
+    /// <summary>
     /// Saga compensation: Stok yetersiz olduğunda sipariş iptal edilir ve ödeme iade edilir.
     /// </summary>
     public void MarkRefundedAndCancelled()

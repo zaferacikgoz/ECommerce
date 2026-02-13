@@ -10,7 +10,10 @@ namespace ECommerce.Order.Application.Interfaces;
 public interface IOrderRepository
 {
     Task AddAsync(OrderEntity order, CancellationToken cancellationToken = default);
+    Task AddWithIdempotencyAsync(OrderEntity order, string idempotencyKey, CancellationToken cancellationToken = default);
     Task AddWithOutboxAsync(OrderEntity order, OrderCreatedEvent evt, string? idempotencyKey = null, CancellationToken cancellationToken = default);
     Task<OrderEntity?> GetByIdAsync(Guid id, CancellationToken cancellationToken = default);
     Task UpdateAsync(OrderEntity order, CancellationToken cancellationToken = default);
+    /// <summary>Saga Orchestration: Order güncelle + event outbox'a ekle (atomik).</summary>
+    Task UpdateWithOutboxAsync(OrderEntity order, object evt, CancellationToken cancellationToken = default);
 }
