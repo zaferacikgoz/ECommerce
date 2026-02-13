@@ -1,0 +1,6 @@
+@Notification.Application_HostAddress = http://localhost:5188
+
+GET {{Notification.Application_HostAddress}}/weatherforecast/
+Accept: application/json
+
+###

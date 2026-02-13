@@ -1,0 +1,105 @@
+using Microsoft.EntityFrameworkCore;
+using Serilog;
+using ECommerce.Stock.Application.Interfaces;
+using Stock.Infrastructure;
+using ECommerce.Stock.Infrastructure.Data;
+
+var builder = WebApplication.CreateBuilder(args);
+builder.Host.UseSerilog((context, _, configuration) => configuration
+    .ReadFrom.Configuration(context.Configuration)
+    .Enrich.FromLogContext()
+    .Enrich.WithProperty("Application", "Stock.API")
+    .WriteTo.Console(outputTemplate: "[{Timestamp:HH:mm:ss} {Level:u3}] {SourceContext} {Message:lj}{NewLine}{Exception}"));
+
+// Services
+builder.Services.AddControllers();
+builder.Services.AddEndpointsApiExplorer();
+builder.Services.AddSwaggerGen();
+
+// PostgreSQL DbContext (sadece Factory - singleton consumer'lar için)
+builder.Services.AddDbContextFactory<StockDbContext>(options =>
+    options.UseNpgsql(builder.Configuration.GetConnectionString("DefaultConnection")));
+
+// Infrastructure (RabbitMQ, repositories, consumers)
+builder.Services.AddInfrastructure(builder.Configuration);
+
+var app = builder.Build();
+
+// Ensure database is created, ProcessedOrderEvents table and seed initial stock
+var stockFactory = app.Services.GetRequiredService<IDbContextFactory<StockDbContext>>();
+await using (var db = await stockFactory.CreateDbContextAsync())
+{
+    await db.Database.EnsureCreatedAsync();
+    // Idempotency tablosu (mevcut DB'lere uyum için)
+    await db.Database.ExecuteSqlRawAsync("""
+        CREATE TABLE IF NOT EXISTS "ProcessedOrderEvents" (
+            "OrderId" uuid NOT NULL PRIMARY KEY,
+            "ProcessedAt" timestamp with time zone NOT NULL
+        )
+        """);
+
+    if (!await db.StockItems.AnyAsync())
+    {
+        var p1 = Guid.NewGuid();
+        var p2 = Guid.NewGuid();
+        db.StockItems.Add(new ECommerce.Stock.Domain.Entities.StockItem(p1, "SKU-001", 10));
+        db.StockItems.Add(new ECommerce.Stock.Domain.Entities.StockItem(p2, "SKU-002", 100));
+        await db.SaveChangesAsync();
+    }
+}
+
+// Configure the HTTP request pipeline.
+app.UseSerilogRequestLogging();
+app.UseSwagger();
+app.UseSwaggerUI();
+
+app.MapControllers();
+
+// Ürün listesi (stok bilgisiyle)
+app.MapGet("/api/products", async (IStockRepository repo) =>
+{
+    var items = await repo.GetAllAsync();
+    return Results.Ok(items.Select(s => new
+    {
+        s.ProductId,
+        s.Sku,
+        s.Quantity
+    }));
+}).WithTags("Products");
+
+// ProductId batch validation - sadece istenen ID'lerin geçerliliğini kontrol eder (tüm ürünleri çekmez)
+app.MapPost("/api/products/validate", async (ValidateProductIdsRequest req, IStockRepository repo) =>
+{
+    if (req.ProductIds == null || req.ProductIds.Count == 0)
+        return Results.Ok(new ValidateProductIdsResponse([]));
+
+    var existing = await repo.GetProductIdsExistsAsync(req.ProductIds);
+    var invalidIds = req.ProductIds.Where(id => !existing.Contains(id)).ToList();
+    return Results.Ok(new ValidateProductIdsResponse(invalidIds));
+}).WithTags("Products");
+
+// Ürün ekleme (tabloya kayıt)
+app.MapPost("/api/products", async (AddProductRequest req, IStockRepository repo) =>
+{
+    if (string.IsNullOrWhiteSpace(req.Sku) || req.Quantity < 0)
+        return Results.BadRequest("Sku zorunludur ve Quantity 0 veya pozitif olmalıdır.");
+
+    var productId = Guid.NewGuid();
+    var item = new ECommerce.Stock.Domain.Entities.StockItem(productId, req.Sku.Trim(), req.Quantity);
+    await repo.AddAsync(item);
+    return Results.Created($"/api/products", new { productId = item.ProductId, item.Sku, item.Quantity });
+}).WithTags("Products");
+
+try
+{
+    Log.Information("Stock.API başlatılıyor");
+    app.Run();
+}
+finally
+{
+    Log.CloseAndFlush();
+}
+
+record AddProductRequest(string Sku, int Quantity);
+record ValidateProductIdsRequest(List<Guid> ProductIds);
+record ValidateProductIdsResponse(List<Guid> InvalidIds);

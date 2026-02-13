@@ -1,0 +1,25 @@
+<Solution>
+  <Folder Name="/Services/" />
+  <Folder Name="/Services/NotificationService/">
+    <Project Path="Services/NotificationService/Notification.API/Notification.API.csproj" />
+    <Project Path="Services/NotificationService/Notification.Application/Notification.Application.csproj" />
+    <Project Path="Services/NotificationService/Notification.Domain/Notification.Domain.csproj" />
+    <Project Path="Services/NotificationService/Notification.Infrastructure/Notification.Infrastructure.csproj" />
+  </Folder>
+  <Folder Name="/Services/OrderService/">
+    <Project Path="Services/OrderService/Order.API/Order.API.csproj" />
+    <Project Path="Services/OrderService/Order.Application/Order.Application.csproj" />
+    <Project Path="Services/OrderService/Order.Domain/Order.Domain.csproj" />
+    <Project Path="Services/OrderService/Order.Infrastructure/Order.Infrastructure.csproj" />
+  </Folder>
+  <Folder Name="/Services/StockService/">
+    <Project Path="Services/StockService/Stock.API/Stock.API.csproj" />
+    <Project Path="Services/StockService/Stock.Application/Stock.Application.csproj" />
+    <Project Path="Services/StockService/Stock.Domain/Stock.Domain.csproj" />
+    <Project Path="Services/StockService/Stock.Infrastructure/Stock.Infrastructure.csproj" />
+  </Folder>
+  <Folder Name="/Shared/">
+    <Project Path="Shared/Contracts/Contracts.csproj" />
+    <Project Path="Shared/Messaging/Messaging.csproj" />
+  </Folder>
+</Solution>

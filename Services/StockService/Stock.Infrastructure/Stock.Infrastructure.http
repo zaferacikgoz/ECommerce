@@ -1,0 +1,6 @@
+@Stock.Infrastructure_HostAddress = http://localhost:5136
+
+GET {{Stock.Infrastructure_HostAddress}}/weatherforecast/
+Accept: application/json
+
+###
