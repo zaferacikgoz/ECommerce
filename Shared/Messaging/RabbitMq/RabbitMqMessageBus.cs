@@ -27,6 +27,9 @@ public class RabbitMqMessageBus : IMessageBus, IDisposable
         ["OrderCreatedEvent"] = ("order.created", "order.created"),
         ["OrderStockReservedEvent"] = ("order.stock.reserved", "order.stock.reserved"),
         ["OrderStockNotFoundEvent"] = ("order.stock.notfound", "order.stock.notfound"),
+        ["ReserveStockRequestEvent"] = ("saga.reserve.stock.request", "saga.reserve.stock.request"),
+        ["StockReservedEvent"] = ("saga.stock.reserved", "saga.stock.reserved"),
+        ["StockReservationFailedEvent"] = ("saga.stock.reservation.failed", "saga.stock.reservation.failed"),
     };
 
     private readonly IConnection _connection;

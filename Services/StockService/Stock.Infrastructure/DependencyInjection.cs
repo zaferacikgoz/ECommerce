@@ -42,8 +42,9 @@ public static class DependencyInjection
             var defaultQty = configuration.GetValue("Stock:DefaultQuantity", 100);
             return new OrderStockProcessor(factory, logger, defaultQty);
         });
-        // Saga Orchestration: Stock HTTP /api/stock/reserve ile çağrılır, OrderCreatedEvent consumer kaldırıldı
+        services.AddSingleton<ReserveStockRequestConsumer>();
         services.AddHostedService<RabbitMqStartupHostedService>();
+        services.AddHostedService<ReserveStockRequestConsumerHostedService>();
 
         return services;
     }

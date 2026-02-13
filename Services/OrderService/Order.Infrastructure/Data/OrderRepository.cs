@@ -93,6 +93,50 @@ public class OrderRepository : IOrderRepository
         await _context.SaveChangesAsync(cancellationToken);
     }
 
+    public async Task AddWithSagaAndOutboxAsync(OrderEntity order, string sagaStep, object outboxEvent, string? idempotencyKey = null, CancellationToken cancellationToken = default)
+    {
+        await _context.Orders.AddAsync(order, cancellationToken);
+        await _context.OrderItems.AddRangeAsync(order.Items, cancellationToken);
+
+        var now = DateTime.UtcNow;
+        await _context.OrderSagaStates.AddAsync(new OrderSagaState
+        {
+            OrderId = order.Id,
+            Step = sagaStep,
+            CreatedAt = now,
+            UpdatedAt = now
+        }, cancellationToken);
+
+        var outbox = new OutboxMessage
+        {
+            Id = Guid.NewGuid(),
+            EventType = outboxEvent.GetType().Name,
+            Payload = JsonSerializer.Serialize(outboxEvent, JsonOptions),
+            CreatedAt = now
+        };
+        await _context.OutboxMessages.AddAsync(outbox, cancellationToken);
+
+        if (!string.IsNullOrWhiteSpace(idempotencyKey))
+        {
+            await _context.IdempotencyRecords.AddAsync(new IdempotencyRecord
+            {
+                Id = Guid.NewGuid(),
+                IdempotencyKey = idempotencyKey.Trim(),
+                OrderId = order.Id,
+                CreatedAt = now
+            }, cancellationToken);
+        }
+
+        try
+        {
+            await _context.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateException ex) when (ex.InnerException is PostgresException pg && pg.SqlState == "23505")
+        {
+            throw new IdempotencyConflictException(idempotencyKey!.Trim());
+        }
+    }
+
     public async Task UpdateWithOutboxAsync(OrderEntity order, object evt, CancellationToken cancellationToken = default)
     {
         _context.Orders.Update(order);
@@ -105,5 +149,33 @@ public class OrderRepository : IOrderRepository
         };
         await _context.OutboxMessages.AddAsync(outbox, cancellationToken);
         await _context.SaveChangesAsync(cancellationToken);
+    }
+
+    public async Task UpdateWithOutboxAndSagaCompleteAsync(OrderEntity order, object evt, Guid orderId, CancellationToken cancellationToken = default)
+    {
+        _context.Orders.Update(order);
+
+        var saga = await _context.OrderSagaStates.FindAsync([orderId], cancellationToken);
+        if (saga != null)
+        {
+            saga.Step = "Completed";
+            saga.UpdatedAt = DateTime.UtcNow;
+        }
+
+        var outbox = new OutboxMessage
+        {
+            Id = Guid.NewGuid(),
+            EventType = evt.GetType().Name,
+            Payload = JsonSerializer.Serialize(evt, JsonOptions),
+            CreatedAt = DateTime.UtcNow
+        };
+        await _context.OutboxMessages.AddAsync(outbox, cancellationToken);
+        await _context.SaveChangesAsync(cancellationToken);
+    }
+
+    public async Task<OrderSagaStateDto?> GetSagaStateByOrderIdAsync(Guid orderId, CancellationToken cancellationToken = default)
+    {
+        var saga = await _context.OrderSagaStates.FindAsync([orderId], cancellationToken);
+        return saga == null ? null : new OrderSagaStateDto(saga.OrderId, saga.Step, saga.CreatedAt, saga.UpdatedAt, saga.RetryCount);
     }
 }

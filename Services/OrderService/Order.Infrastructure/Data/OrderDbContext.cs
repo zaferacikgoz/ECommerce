@@ -11,6 +11,7 @@ public class OrderDbContext : DbContext
     public DbSet<Domain.Entities.OrderItem> OrderItems { get; set; }
     public DbSet<OutboxMessage> OutboxMessages { get; set; }
     public DbSet<IdempotencyRecord> IdempotencyRecords { get; set; }
+    public DbSet<OrderSagaState> OrderSagaStates { get; set; }
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -59,6 +60,14 @@ public class OrderDbContext : DbContext
             entity.Property(e => e.OrderId).IsRequired();
             entity.Property(e => e.CreatedAt).IsRequired();
             entity.HasIndex(e => e.IdempotencyKey).IsUnique();
+        });
+
+        modelBuilder.Entity<OrderSagaState>(entity =>
+        {
+            entity.HasKey(e => e.OrderId);
+            entity.Property(e => e.Step).IsRequired().HasMaxLength(64);
+            entity.Property(e => e.CreatedAt).IsRequired();
+            entity.Property(e => e.UpdatedAt).IsRequired();
         });
     }
 }

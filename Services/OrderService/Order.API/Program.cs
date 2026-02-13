@@ -73,10 +73,13 @@ builder.Services.AddTransient(typeof(IPipelineBehavior<,>), typeof(ValidationBeh
 
 builder.Services.AddScoped<IOrderRepository, OrderRepository>();
 builder.Services.AddScoped<IOrderReadRepository, OrderReadRepository>();
-builder.Services.AddScoped<IStockReserveService, StockReserveService>();
 builder.Services.AddScoped<IIdempotencyStore, IdempotencyStore>();
 builder.Services.AddScoped<IOutboxStore, OutboxStore>();
+builder.Services.AddSingleton<StockReservedConsumer>();
+builder.Services.AddSingleton<StockReservationFailedConsumer>();
 builder.Services.AddHostedService<OutboxPublisherHostedService>();
+builder.Services.AddHostedService<StockReservedConsumerHostedService>();
+builder.Services.AddHostedService<StockReservationFailedConsumerHostedService>();
 
 // Health checks
 builder.Services.AddHealthChecks()
@@ -119,24 +122,6 @@ builder.Services.AddHttpClient<IProductService, StockProductService>((sp, client
     options.CircuitBreaker.BreakDuration = TimeSpan.FromSeconds(30);
 });
 
-// Saga Orchestration: Stock rezervasyonu için ayrı HttpClient
-builder.Services.AddHttpClient<IStockReserveService, StockReserveService>((sp, client) =>
-{
-    var options = sp.GetRequiredService<IOptions<StockApiOptions>>().Value;
-    client.BaseAddress = new Uri(options.BaseUrl.TrimEnd('/'));
-})
-.AddHttpMessageHandler<TracePropagationHandler>()
-.AddStandardResilienceHandler(options =>
-{
-    options.Retry.MaxRetryAttempts = 3;
-    options.Retry.BackoffType = Polly.DelayBackoffType.Exponential;
-    options.Retry.UseJitter = true;
-    options.CircuitBreaker.SamplingDuration = TimeSpan.FromSeconds(30);
-    options.CircuitBreaker.FailureRatio = 0.5;
-    options.CircuitBreaker.MinimumThroughput = 5;
-    options.CircuitBreaker.BreakDuration = TimeSpan.FromSeconds(30);
-});
-
 var app = builder.Build();
 
 // EF migrations ile schema güncelleme
@@ -146,13 +131,16 @@ using (var scope = app.Services.CreateScope())
     await db.Database.MigrateAsync();
 }
 
-// RabbitMQ kuyruklarını oluştur (Order ilk başlayan olabilir)
+// RabbitMQ kuyruklarını oluştur (dağıtık saga dahil)
 using (var scope = app.Services.CreateScope())
 {
     var bus = scope.ServiceProvider.GetRequiredService<IMessageBus>();
     bus.DeclareQueues(
         typeof(OrderStockReservedEvent).Name,
-        typeof(OrderStockNotFoundEvent).Name);
+        typeof(OrderStockNotFoundEvent).Name,
+        typeof(ReserveStockRequestEvent).Name,
+        typeof(StockReservedEvent).Name,
+        typeof(StockReservationFailedEvent).Name);
 }
 
 app.UseObservability();

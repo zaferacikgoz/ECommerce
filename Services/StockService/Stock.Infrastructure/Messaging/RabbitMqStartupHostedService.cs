@@ -30,11 +30,14 @@ public class RabbitMqStartupHostedService : IHostedService
             var isOpen = _connection.IsOpen;
             _logger.LogInformation("RabbitMQ bağlantısı hazır. IsOpen={IsOpen}", isOpen);
 
-            // Tüm kuyrukları önceden oluştur
+            // Tüm kuyrukları önceden oluştur (dağıtık saga dahil)
             _messageBus.DeclareQueues(
                 typeof(OrderCreatedEvent).Name,
                 typeof(OrderStockReservedEvent).Name,
-                typeof(OrderStockNotFoundEvent).Name);
+                typeof(OrderStockNotFoundEvent).Name,
+                typeof(ReserveStockRequestEvent).Name,
+                typeof(StockReservedEvent).Name,
+                typeof(StockReservationFailedEvent).Name);
         }
         catch (Exception ex)
         {
