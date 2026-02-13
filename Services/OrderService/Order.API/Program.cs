@@ -80,6 +80,7 @@ builder.Services.AddSingleton<StockReservationFailedConsumer>();
 builder.Services.AddHostedService<OutboxPublisherHostedService>();
 builder.Services.AddHostedService<StockReservedConsumerHostedService>();
 builder.Services.AddHostedService<StockReservationFailedConsumerHostedService>();
+builder.Services.AddHostedService<SagaRecoveryHostedService>();
 
 // Health checks
 builder.Services.AddHealthChecks()
@@ -121,6 +122,34 @@ builder.Services.AddHttpClient<IProductService, StockProductService>((sp, client
     options.CircuitBreaker.MinimumThroughput = 5;
     options.CircuitBreaker.BreakDuration = TimeSpan.FromSeconds(30);
 });
+
+// Saga orchestration: Stock rezervasyonu (sync HTTP, timeout + retry)
+builder.Services.AddHttpClient<IStockReserveService, StockReserveService>((sp, client) =>
+{
+    var options = sp.GetRequiredService<IOptions<StockApiOptions>>().Value;
+    client.BaseAddress = new Uri(options.BaseUrl.TrimEnd('/'));
+    client.Timeout = TimeSpan.FromSeconds(30);
+})
+.AddHttpMessageHandler<TracePropagationHandler>()
+.AddStandardResilienceHandler(options =>
+{
+    options.Retry.MaxRetryAttempts = 3;
+    options.Retry.BackoffType = Polly.DelayBackoffType.Exponential;
+    options.Retry.UseJitter = true;
+    options.CircuitBreaker.SamplingDuration = TimeSpan.FromSeconds(30);
+    options.CircuitBreaker.FailureRatio = 0.5;
+    options.CircuitBreaker.MinimumThroughput = 5;
+    options.CircuitBreaker.BreakDuration = TimeSpan.FromSeconds(30);
+});
+
+// Saga compensation: Stok geri koyma (CancelOrder için)
+builder.Services.AddHttpClient<IStockReleaseService, StockReleaseService>((sp, client) =>
+{
+    var options = sp.GetRequiredService<IOptions<StockApiOptions>>().Value;
+    client.BaseAddress = new Uri(options.BaseUrl.TrimEnd('/'));
+    client.Timeout = TimeSpan.FromSeconds(15);
+})
+.AddHttpMessageHandler<TracePropagationHandler>();
 
 var app = builder.Build();
 

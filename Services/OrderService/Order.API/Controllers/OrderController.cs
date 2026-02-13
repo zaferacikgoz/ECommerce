@@ -2,6 +2,7 @@ using MediatR;
 using Microsoft.AspNetCore.Mvc;
 using ECommerce.Order.Application.Commands;
 using ECommerce.Order.Application.Queries;
+using ECommerce.Order.Domain.Enums;
 
 namespace ECommerce.Order.API.Controllers;
 
@@ -26,8 +27,8 @@ public class OrdersController : ControllerBase
         var idempotencyKey = Request.Headers["Idempotency-Key"].FirstOrDefault();
         var command = string.IsNullOrEmpty(idempotencyKey) ? cmd : cmd with { IdempotencyKey = idempotencyKey };
 
-        var id = await _mediator.Send(command, cancellationToken);
-        return CreatedAtAction(nameof(GetById), new { id }, new CreateOrderResponse(id));
+        var result = await _mediator.Send(command, cancellationToken);
+        return CreatedAtAction(nameof(GetById), new { id = result.OrderId }, new CreateOrderResponse(result.OrderId, result.Status, result.Message));
     }
 
     [HttpGet("{id:guid}", Name = nameof(GetById))]
@@ -40,4 +41,4 @@ public class OrdersController : ControllerBase
     }
 }
 
-public record CreateOrderResponse(Guid OrderId);
+public record CreateOrderResponse(Guid OrderId, OrderStatus Status, string? Message = null);

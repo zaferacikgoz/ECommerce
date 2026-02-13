@@ -28,7 +28,8 @@ public class OrderReadRepository : IOrderReadRepository
                 o.PhoneNumber,
                 o.CreatedAt,
                 o.OrderStatus,
-                o.PaymentStatus
+                o.PaymentStatus,
+                o.CancellationReason
             })
             .FirstOrDefaultAsync(cancellationToken);
 
@@ -48,6 +49,7 @@ public class OrderReadRepository : IOrderReadRepository
             order.CreatedAt,
             order.OrderStatus,
             order.PaymentStatus,
+            order.CancellationReason,
             items);
     }
 }

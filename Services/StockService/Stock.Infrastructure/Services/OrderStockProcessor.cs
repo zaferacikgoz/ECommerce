@@ -97,6 +97,16 @@ public class OrderStockProcessor : IOrderStockProcessor
                 ProcessedAt = DateTime.UtcNow
             });
 
+            foreach (var item in evt.Items)
+            {
+                context.StockReservations.Add(new StockReservation
+                {
+                    OrderId = evt.OrderId,
+                    ProductId = item.ProductId,
+                    Quantity = item.Quantity
+                });
+            }
+
             await context.SaveChangesAsync(cancellationToken);
             await transaction.CommitAsync(cancellationToken);
 

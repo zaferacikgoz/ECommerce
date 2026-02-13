@@ -1,6 +1,7 @@
 using ECommerce.Shared.Contracts.Events;
 using ECommerce.Shared.Messaging.Abstractions;
 using ECommerce.Order.Application.Interfaces;
+using ECommerce.Order.Domain.Enums;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace ECommerce.Order.Infrastructure.Messaging;
@@ -27,7 +28,7 @@ public class StockReservedConsumer
             var repository = scope.ServiceProvider.GetRequiredService<IOrderRepository>();
 
             var saga = await repository.GetSagaStateByOrderIdAsync(e.OrderId, CancellationToken.None);
-            if (saga == null || saga.Step == "Completed")
+            if (saga == null || saga.Step == OrderSagaStep.Completed)
                 return; // Zaten işlendi veya saga yok
 
             var order = await repository.GetByIdAsync(e.OrderId, CancellationToken.None);

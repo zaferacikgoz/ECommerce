@@ -52,10 +52,18 @@ await using (var db = await stockFactory.CreateDbContextAsync())
 {
     await db.Database.EnsureCreatedAsync();
     // Idempotency tablosu (mevcut DB'lere uyum için)
-    await db.Database.ExecuteSqlRawAsync("""
+        await db.Database.ExecuteSqlRawAsync("""
         CREATE TABLE IF NOT EXISTS "ProcessedOrderEvents" (
             "OrderId" uuid NOT NULL PRIMARY KEY,
             "ProcessedAt" timestamp with time zone NOT NULL
+        )
+        """);
+        await db.Database.ExecuteSqlRawAsync("""
+        CREATE TABLE IF NOT EXISTS "StockReservations" (
+            "OrderId" uuid NOT NULL,
+            "ProductId" uuid NOT NULL,
+            "Quantity" integer NOT NULL,
+            PRIMARY KEY ("OrderId", "ProductId")
         )
         """);
 
@@ -114,6 +122,16 @@ app.MapPost("/api/stock/reserve", async (ReserveStockRequest req, IOrderStockPro
     return Results.Ok(new ReserveStockResponse(success, failedItems));
 }).WithTags("Stock");
 
+// Saga compensation: Stok geri koyma
+app.MapPost("/api/stock/release", async (ReleaseStockRequest req, IStockReleaseProcessor processor) =>
+{
+    if (req.Items == null || req.Items.Count == 0)
+        return Results.Ok();
+
+    await processor.ReleaseAsync(req.OrderId, req.Items);
+    return Results.Ok();
+}).WithTags("Stock");
+
 // Ürün ekleme (tabloya kayıt)
 app.MapPost("/api/products", async (AddProductRequest req, IStockRepository repo) =>
 {
@@ -141,3 +159,4 @@ record ValidateProductIdsRequest(List<Guid> ProductIds);
 record ValidateProductIdsResponse(List<Guid> InvalidIds);
 record ReserveStockRequest(Guid OrderId, string Email, List<OrderItemDto> Items, string? PhoneNumber);
 record ReserveStockResponse(bool Success, List<OrderItemDto>? FailedItems);
+record ReleaseStockRequest(Guid OrderId, List<OrderItemDto> Items);

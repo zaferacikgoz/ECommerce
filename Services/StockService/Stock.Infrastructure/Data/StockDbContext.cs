@@ -9,6 +9,7 @@ public class StockDbContext : DbContext
 
     public DbSet<StockItem> StockItems { get; set; }
     public DbSet<ProcessedOrderEvent> ProcessedOrderEvents { get; set; }
+    public DbSet<StockReservation> StockReservations { get; set; }
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -31,6 +32,12 @@ public class StockDbContext : DbContext
             entity.HasKey(e => e.OrderId);
             entity.Property(e => e.OrderId).ValueGeneratedNever();
             entity.Property(e => e.ProcessedAt).IsRequired();
+        });
+
+        modelBuilder.Entity<StockReservation>(entity =>
+        {
+            entity.HasKey(e => new { e.OrderId, e.ProductId });
+            entity.Property(e => e.Quantity).IsRequired();
         });
     }
 }

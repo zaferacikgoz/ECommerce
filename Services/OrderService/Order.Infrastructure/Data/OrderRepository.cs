@@ -47,6 +47,41 @@ public class OrderRepository : IOrderRepository
         }
     }
 
+    public async Task AddWithSagaAsync(OrderEntity order, string sagaStep, string? idempotencyKey = null, CancellationToken cancellationToken = default)
+    {
+        await _context.Orders.AddAsync(order, cancellationToken);
+        await _context.OrderItems.AddRangeAsync(order.Items, cancellationToken);
+
+        var now = DateTime.UtcNow;
+        await _context.OrderSagaStates.AddAsync(new OrderSagaState
+        {
+            OrderId = order.Id,
+            Step = sagaStep,
+            CreatedAt = now,
+            UpdatedAt = now
+        }, cancellationToken);
+
+        if (!string.IsNullOrWhiteSpace(idempotencyKey))
+        {
+            await _context.IdempotencyRecords.AddAsync(new IdempotencyRecord
+            {
+                Id = Guid.NewGuid(),
+                IdempotencyKey = idempotencyKey.Trim(),
+                OrderId = order.Id,
+                CreatedAt = now
+            }, cancellationToken);
+        }
+
+        try
+        {
+            await _context.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateException ex) when (ex.InnerException is PostgresException pg && pg.SqlState == "23505")
+        {
+            throw new IdempotencyConflictException(idempotencyKey!.Trim());
+        }
+    }
+
     public async Task AddWithOutboxAsync(OrderEntity order, OrderCreatedEvent evt, string? idempotencyKey = null, CancellationToken cancellationToken = default)
     {
         await _context.Orders.AddAsync(order, cancellationToken);
@@ -158,7 +193,7 @@ public class OrderRepository : IOrderRepository
         var saga = await _context.OrderSagaStates.FindAsync([orderId], cancellationToken);
         if (saga != null)
         {
-            saga.Step = "Completed";
+            saga.Step = Order.Domain.Enums.OrderSagaStep.Completed;
             saga.UpdatedAt = DateTime.UtcNow;
         }
 
@@ -177,5 +212,24 @@ public class OrderRepository : IOrderRepository
     {
         var saga = await _context.OrderSagaStates.FindAsync([orderId], cancellationToken);
         return saga == null ? null : new OrderSagaStateDto(saga.OrderId, saga.Step, saga.CreatedAt, saga.UpdatedAt, saga.RetryCount);
+    }
+
+    public async Task<IReadOnlyList<OrderSagaStateDto>> GetStuckSagaStatesAsync(string step, TimeSpan olderThan, CancellationToken cancellationToken = default)
+    {
+        var cutoff = DateTime.UtcNow - olderThan;
+        return await _context.OrderSagaStates
+            .AsNoTracking()
+            .Where(s => s.Step == step && s.UpdatedAt < cutoff)
+            .Select(s => new OrderSagaStateDto(s.OrderId, s.Step, s.CreatedAt, s.UpdatedAt, s.RetryCount))
+            .ToListAsync(cancellationToken);
+    }
+
+    public async Task<IReadOnlyList<OrderItemDto>> GetOrderItemDtosAsync(Guid orderId, CancellationToken cancellationToken = default)
+    {
+        return await _context.OrderItems
+            .AsNoTracking()
+            .Where(i => i.OrderId == orderId)
+            .Select(i => new OrderItemDto(i.ProductId, i.Quantity))
+            .ToListAsync(cancellationToken);
     }
 }

@@ -10,6 +10,7 @@ public class Order
     public DateTime CreatedAt { get; private set; }
     public OrderStatus OrderStatus { get; private set; }
     public PaymentStatus PaymentStatus { get; private set; }
+    public string? CancellationReason { get; private set; }
 
     private readonly List<OrderItem> _items = [];
     public IReadOnlyList<OrderItem> Items => _items.AsReadOnly();
@@ -48,12 +49,13 @@ public class Order
     /// <summary>
     /// Saga compensation: Stok yetersiz olduğunda sipariş iptal edilir ve ödeme iade edilir.
     /// </summary>
-    public void MarkRefundedAndCancelled()
+    public void MarkRefundedAndCancelled(string? reason = null)
     {
         if (OrderStatus == OrderStatus.Cancelled)
             return;
 
         OrderStatus = OrderStatus.Cancelled;
         PaymentStatus = PaymentStatus.Refunded;
+        CancellationReason = reason ?? "İptal edildi";
     }
 }

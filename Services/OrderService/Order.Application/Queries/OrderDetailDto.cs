@@ -12,6 +12,7 @@ public record OrderDetailDto(
     DateTime CreatedAt,
     OrderStatus OrderStatus,
     PaymentStatus PaymentStatus,
+    string? CancellationReason,
     IReadOnlyList<OrderItemDetailDto> Items);
 
 /// <summary>

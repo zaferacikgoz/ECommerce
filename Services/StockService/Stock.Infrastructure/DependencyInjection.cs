@@ -42,6 +42,7 @@ public static class DependencyInjection
             var defaultQty = configuration.GetValue("Stock:DefaultQuantity", 100);
             return new OrderStockProcessor(factory, logger, defaultQty);
         });
+        services.AddSingleton<IStockReleaseProcessor, StockReleaseProcessor>();
         services.AddSingleton<ReserveStockRequestConsumer>();
         services.AddHostedService<RabbitMqStartupHostedService>();
         services.AddHostedService<ReserveStockRequestConsumerHostedService>();
