@@ -8,8 +8,7 @@ using Microsoft.Extensions.Logging;
 namespace ECommerce.Order.Infrastructure.Messaging;
 
 /// <summary>
-/// Saga best practice: AwaitingStockReservation'da takılı kalan sagaları tamamlar (crash recovery).
-/// Stock.Reserve idempotent olduğu için retry güvenli.
+/// AwaitingStockReservation'da takılı kalan sagaları tamamlar.
 /// </summary>
 public class SagaRecoveryHostedService : BackgroundService
 {
